@@ -2,6 +2,7 @@ from balethon import Client
 from balethon.objects import Message
 from core.config import INFO_CHANNEL_ID, FOOTER
 from services.api_client import APIClient
+from utils.messages import edit_message
 import asyncio
 import logging
 
@@ -25,8 +26,8 @@ async def process_broadcast_message(bot: Client, message: Message, api_client: A
                 if "@abraava" not in new_text: new_text += "\n@abraava"
                 if "@abraava_bot" not in new_text: new_text += "\n@abraava_bot"
 
-                # Force editMessageText via direct client call
-                await message.client.edit_message_text(chat_id=message.chat.id, message_id=message.id, text=new_text)
+                # Use improved edit_message utility for robust handling
+                await edit_message(message, new_text)
             except Exception as e:
                 logger.error(f"Failed to edit info channel message: {e}")
 

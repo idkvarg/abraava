@@ -71,7 +71,7 @@ async def edit_message(message, text, reply_markup=None, no_close=False, show_in
     markup = _prepare_markup(reply_markup, no_close, show_info, task_id, show_cancel)
 
     try:
-        # Use direct client call to force editMessageText even for photo messages
+        # Use direct client call to force editMessageText
         return await message.client.edit_message_text(chat_id=chat_id, message_id=message_id, text=f"{text}{FOOTER}", reply_markup=markup)
     except Exception as e:
         err_msg = str(e).lower()
@@ -79,7 +79,10 @@ async def edit_message(message, text, reply_markup=None, no_close=False, show_in
         if "message is not modified" in err_msg:
             return message
 
-        if "message not found" in err_msg:
+        # 404 error on Bale often means the message exists but cannot be edited with this method (e.g. photo)
+        # We should delete it and send a new one to avoid sticking with an old message.
+        if "message not found" in err_msg or "404" in err_msg:
+            await safe_delete(message)
             return await send_message(message.client, chat_id, text, reply_markup=markup, no_close=no_close, show_info=show_info, task_id=task_id)
 
         max_attempts = 10 if force_edit else 3

@@ -72,10 +72,12 @@ class iTunesSQLiteCache:
 
 _itunes_cache = iTunesSQLiteCache()
 
-ALTERNATIVE_ENDPOINTS = [ITUNES_BASE_URL, "https://itunes.apple.com", "https://ax.itunes.apple.com", "https://buy.itunes.apple.com"]
+ALTERNATIVE_ENDPOINTS = [ITUNES_BASE_URL, "https://itunes.apple.com"]
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0"
 ]
 
 class iTunesEndpointManager:
@@ -121,13 +123,24 @@ async def fetch_itunes(endpoint: str, params: dict = None, bypass_cache: bool = 
         api_path = f"/{endpoint}" if not endpoint.startswith("/") else endpoint
         url = f"{base_url}{api_path}"
 
-        headers = {"User-Agent": random.choice(USER_AGENTS)}
+        headers = {
+            "User-Agent": random.choice(USER_AGENTS),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
         logger.info(f"iTunes Request [{method}]: {url} - Params: {params}")
         try:
             if method == "GET":
-                async with session.get(url, params=params, headers=headers, ssl=False, proxy=PROXY, timeout=10) as resp:
+                async with session.get(url, params=params, headers=headers, ssl=False, proxy=PROXY, timeout=15) as resp:
                     if resp.status == 200:
-                        data = await resp.json()
+                        # Use text() and json.loads to handle text/javascript mime type from official API
+                        text_content = await resp.text()
+                        try:
+                            data = json.loads(text_content)
+                        except Exception:
+                            # Fallback if it's already a dict/json somehow or has weird encoding
+                            data = await resp.json()
+
                         if not is_mirror:
                             await _itunes_cache.set(endpoint, params, data)
                             endpoint_manager.report_success(base_url)
