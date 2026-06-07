@@ -26,7 +26,7 @@ async def process_broadcast_message(bot: Client, message: Message, api_client: A
                 if "@abraava_bot" not in new_text: new_text += "\n@abraava_bot"
 
                 # Force editMessageText via direct client call
-                await message.client.edit_message(chat_id=message.chat.id, message_id=message.id, text=new_text)
+                await message.client.edit_message_text(chat_id=message.chat.id, message_id=message.id, text=new_text)
             except Exception as e:
                 logger.error(f"Failed to edit info channel message: {e}")
 

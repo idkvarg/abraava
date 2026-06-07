@@ -72,7 +72,7 @@ async def edit_message(message, text, reply_markup=None, no_close=False, show_in
 
     try:
         # Use direct client call to force editMessageText even for photo messages
-        return await message.client.edit_message(chat_id=chat_id, message_id=message_id, text=f"{text}{FOOTER}", reply_markup=markup)
+        return await message.client.edit_message_text(chat_id=chat_id, message_id=message_id, text=f"{text}{FOOTER}", reply_markup=markup)
     except Exception as e:
         err_msg = str(e).lower()
 
