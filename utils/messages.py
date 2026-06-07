@@ -43,22 +43,35 @@ def _prepare_markup(reply_markup, no_close, show_info=False, task_id=None, show_
     return reply_markup
 
 async def safe_delete(message, attempt=1):
-    if not message or not hasattr(message, "id") or message.id is None:
+    if not message:
+        logger.debug("safe_delete skipped: message is None")
         return
+    if not hasattr(message, "id") or message.id is None:
+        logger.debug(f"safe_delete skipped: message has no ID. Type: {type(message)}")
+        return
+
     try:
+        logger.debug(f"Attempting to delete message {message.id} in chat {message.chat.id if hasattr(message, 'chat') else 'unknown'}")
         await message.delete()
     except Exception as e:
         err = str(e).lower()
-        if "message not found" in err: return
+        if "message not found" in err:
+            logger.debug(f"safe_delete failed: message {message.id} not found (already deleted?)")
+            return
         if ("rate limit" in err or "too many" in err) and attempt < 3:
-            await asyncio.sleep(0.5 * attempt)
+            wait_time = 0.5 * attempt
+            logger.debug(f"Rate limit hit during delete, waiting {wait_time}s before retry {attempt+1}/3")
+            await asyncio.sleep(wait_time)
             return await safe_delete(message, attempt + 1)
-        logger.debug(f"Safe delete failed: {e}")
+        logger.debug(f"Safe delete failed for message {message.id} in chat {message.chat.id if hasattr(message, 'chat') else 'unknown'}: {e}")
 
 async def send_message(bot, chat_id, text, reply_markup=None, no_close=False, show_info=False, task_id=None, show_cancel=False):
     markup = _prepare_markup(reply_markup, no_close, show_info, task_id, show_cancel)
+    logger.debug(f"Sending new message to chat {chat_id}. Text snippet: {text[:50]}...")
     try:
-        return await bot.send_message(chat_id, text=f"{text}{FOOTER}", reply_markup=markup)
+        msg = await bot.send_message(chat_id, text=f"{text}{FOOTER}", reply_markup=markup)
+        if msg: logger.debug(f"New message sent. ID: {msg.id}")
+        return msg
     except Exception as e:
         if "too many" in str(e).lower():
             await asyncio.sleep(1)
@@ -66,16 +79,26 @@ async def send_message(bot, chat_id, text, reply_markup=None, no_close=False, sh
         raise
 
 async def edit_message(message, text, reply_markup=None, no_close=False, show_info=False, task_id=None, force_edit=False, show_cancel=False, attempt=1):
-    if not message: return None
+    if not message:
+        logger.debug("edit_message skipped: message is None")
+        return None
+    if not hasattr(message, "id") or message.id is None:
+        logger.warning(f"edit_message failed: message has no ID. Type: {type(message)}. Falling back to send.")
+        return await send_message(message.client if hasattr(message, "client") else None,
+                                  message.chat.id if hasattr(message, "chat") else None,
+                                  text, reply_markup, no_close, show_info, task_id, show_cancel)
+
     chat_id = message.chat.id
     message_id = message.id
     markup = _prepare_markup(reply_markup, no_close, show_info, task_id, show_cancel)
 
+    logger.debug(f"Attempting to edit message {message_id} in chat {chat_id} (Attempt {attempt}). Text snippet: {text[:50]}...")
     try:
         # Use direct client call to force editMessageText
         return await message.client.edit_message_text(chat_id=chat_id, message_id=message_id, text=f"{text}{FOOTER}", reply_markup=markup)
     except Exception as e:
         err_msg = str(e).lower()
+        logger.debug(f"Edit failed (attempt {attempt}). Chat: {chat_id}, ID: {message_id}. Error: {e}")
 
         if "message is not modified" in err_msg:
             return message
@@ -83,12 +106,15 @@ async def edit_message(message, text, reply_markup=None, no_close=False, show_in
         # 404 error on Bale often means the message exists but cannot be edited with this method (e.g. photo)
         # We should delete it and send a new one to avoid sticking with an old message.
         if "message not found" in err_msg or "404" in err_msg:
+            logger.debug(f"404 error during edit, attempting safe_delete and send_message. ID: {message_id}")
             await safe_delete(message)
             return await send_message(message.client, chat_id, text, reply_markup=markup, no_close=no_close, show_info=show_info, task_id=task_id)
 
         max_attempts = 10 if force_edit else 3
         if ("rate limit" in err_msg or "too many" in err_msg) and attempt < max_attempts:
-            await asyncio.sleep(1.1 * attempt)
+            wait_time = 1.1 * attempt
+            logger.debug(f"Rate limit hit during edit, waiting {wait_time}s before retry {attempt+1}/{max_attempts}")
+            await asyncio.sleep(wait_time)
             return await edit_message(message, text, reply_markup, no_close, show_info, task_id, force_edit, show_cancel, attempt + 1)
 
         if force_edit:
