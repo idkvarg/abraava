@@ -67,10 +67,12 @@ async def send_message(bot, chat_id, text, reply_markup=None, no_close=False, sh
 async def edit_message(message, text, reply_markup=None, no_close=False, show_info=False, task_id=None, force_edit=False, show_cancel=False, attempt=1):
     if not message: return None
     chat_id = message.chat.id
+    message_id = message.id
     markup = _prepare_markup(reply_markup, no_close, show_info, task_id, show_cancel)
 
     try:
-        return await message.edit(text=f"{text}{FOOTER}", reply_markup=markup)
+        # Use direct client call to force editMessageText even for photo messages
+        return await message.client.edit_message(chat_id=chat_id, message_id=message_id, text=f"{text}{FOOTER}", reply_markup=markup)
     except Exception as e:
         err_msg = str(e).lower()
 
